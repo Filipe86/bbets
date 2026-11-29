@@ -15,10 +15,13 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  */
 function isTelegramMessage(value: unknown): value is TelegramMessage {
   return isRecord(value) &&
-    Number.isSafeInteger(value.message_id) &&
+    typeof value.message_id === "number" &&
+    Number.isSafeInteger(value.message_id) && value.message_id > 0 &&
     isRecord(value.chat) &&
-    Number.isSafeInteger(value.chat.id) &&
-    (value.text === undefined || typeof value.text === "string");
+    typeof value.chat.id === "number" &&
+    Number.isSafeInteger(value.chat.id) && value.chat.id !== 0 &&
+    (value.text === undefined ||
+      (typeof value.text === "string" && value.text.length <= 4096));
 }
 
 /**
@@ -27,6 +30,7 @@ function isTelegramMessage(value: unknown): value is TelegramMessage {
  */
 export function isTelegramUpdate(value: unknown): value is TelegramUpdate {
   return isRecord(value) &&
-    Number.isSafeInteger(value.update_id) &&
+    typeof value.update_id === "number" &&
+    Number.isSafeInteger(value.update_id) && value.update_id >= 0 &&
     (value.message === undefined || isTelegramMessage(value.message));
 }
