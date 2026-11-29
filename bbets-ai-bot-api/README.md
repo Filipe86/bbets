@@ -35,13 +35,21 @@ Incoming message text is limited to 4096 characters. Both secrets are injected
 from Firebase Secret Manager and are not read from a `.env` file.
 
 The `/analisar` command first sends an acknowledgement, then fetches Zulubet's
-page for the current UTC date and returns every single-outcome tip meeting the
-filters. It uses the tip's probability and average 1/X/2 odds to calculate
-expected value as `probability * odds - 1` and full Kelly as `EV / (odds - 1)`.
-Results must have EV above 5%, odds above 1.8, and probability above 55%; when
-none qualify, the five closest calculable tips are returned. Long responses
-are sent as multiple messages. Combined tips (such as 1X) are excluded because
-Zulubet does not provide a matching average odd for those markets.
+page for the current UTC date by default. An optional date can be provided in
+`AAAA-MM-DD`, `DD/MM/AAAA`, or `DD-MM-AAAA` format, for example
+`/analisar 2026-11-29`. It returns every single-outcome tip meeting the
+filters. It uses the tip's
+probability and average 1/X/2 odds to calculate
+expected value as `probability * odds - 1` and fractional Kelly as
+`0.25 * EV / (odds - 1)`. Results must have EV above 5%, odds above 1.8, and
+probability above 55%; when none qualify, the five closest calculable tips are
+returned. Long responses are sent as multiple messages. Combined tips (such as
+1X) are excluded because Zulubet does not provide a matching average odd for
+those markets. Matches with an available full-time score include it in the
+analysis, marked green when the tip matches the result and red otherwise.
+
+The `/tip` command accepts the tip content after the command and publishes it
+to Telegram channel `-1004477913728`, prefixed with `⚽️ BBets AI Tips`.
 
 The function accepts at most one authenticated request per second per warm
 instance, returns HTTP 429 with `Retry-After: 1` for faster requests, and is

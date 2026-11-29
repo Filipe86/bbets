@@ -1,7 +1,11 @@
 import type {TelegramUpdate} from "../models/telegram-update";
-import {analyzeTodayMatches} from "./zulubet-analysis-service";
+import {analyzeMatchesForDate} from "./zulubet-analysis-service";
 
 const TELEGRAM_MAX_MESSAGE_LENGTH = 4096;
+const TIP_CHANNEL_ID = -1004477913728;
+const TIP_TITLE = "⚽️ BBets AI Tips";
+const INVALID_ANALYSIS_DATE_MESSAGE =
+  "Data inválida. Formatos: AAAA-MM-DD, DD/MM/AAAA ou DD-MM-AAAA.";
 
 /**
  * @param {string | undefined} text Telegram message text.
@@ -13,12 +17,41 @@ function getCommand(text: string | undefined): string | undefined {
 
 /**
  * @param {string | undefined} text Telegram message text.
+ * @return {string} Content following the /tip command.
+ */
+function getTipContent(text: string | undefined): string {
+  return text?.trim().replace(/^\/tip(?:@\S+)?/i, "").trim() ?? "";
+}
+
+/**
+ * @param {string} value Date supplied to /analisar.
+ * @return {Date | undefined} Parsed UTC date, or undefined for invalid input.
+ */
+function parseAnalysisDate(value: string): Date | undefined {
+  const isoDate = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  const dayFirstDate = /^(\d{2})([-/])(\d{2})\2(\d{4})$/.exec(value);
+  const year = Number(isoDate?.[1] ?? dayFirstDate?.[4]);
+  const month = Number(isoDate?.[2] ?? dayFirstDate?.[3]);
+  const day = Number(isoDate?.[3] ?? dayFirstDate?.[1]);
+
+  if ((!isoDate && !dayFirstDate) || year < 1000) {
+    return undefined;
+  }
+
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 ||
+    date.getUTCDate() !== day) {
+    return undefined;
+  }
+  return date;
+}
+
+/**
+ * @param {string | undefined} text Telegram message text.
  * @return {string} Response corresponding to the received command.
  */
 function getCommandResponse(text: string | undefined): string {
   switch (getCommand(text)) {
-  case "/tip":
-    return "Dica solicitada. Aguarde enquanto preparo sua tip.";
   case "/relatorio":
     return "Relatório solicitado. Aguarde enquanto preparo o relatório.";
   default:
@@ -123,7 +156,34 @@ export async function handleTelegramUpdate(
   });
 
   const chatId = update.message.chat.id;
-  if (getCommand(update.message.text) !== "/analisar") {
+  const command = getCommand(update.message.text);
+  if (command === "/tip") {
+    const tipContent = getTipContent(update.message.text);
+    if (!tipContent) {
+      await sendTelegramMessage(
+        chatId,
+        "Envie o conteúdo da dica após o comando /tip.",
+        botToken
+      );
+      return;
+    }
+
+    const tipMessage = `${TIP_TITLE}\n\n${tipContent}`;
+    if (tipMessage.length > TELEGRAM_MAX_MESSAGE_LENGTH) {
+      await sendTelegramMessage(
+        chatId,
+        "O conteúdo da dica excede o limite de tamanho do Telegram.",
+        botToken
+      );
+      return;
+    }
+
+    await sendTelegramMessage(TIP_CHANNEL_ID, tipMessage, botToken);
+    await sendTelegramMessage(chatId, "Dica publicada no canal.", botToken);
+    return;
+  }
+
+  if (command !== "/analisar") {
     await sendTelegramMessage(
       chatId,
       getCommandResponse(update.message.text),
@@ -132,21 +192,42 @@ export async function handleTelegramUpdate(
     return;
   }
 
-  await sendTelegramMessage(
-    chatId,
-    "A analisar os jogos do dia de hoje...",
-    botToken
-  );
+  const dateArguments = update.message.text?.trim().split(/\s+/).slice(1) ?? [];
+  let analysisDate: Date | undefined;
+  if (dateArguments.length > 1) {
+    await sendTelegramMessage(
+      chatId,
+      INVALID_ANALYSIS_DATE_MESSAGE,
+      botToken
+    );
+    return;
+  }
+  if (dateArguments.length === 1) {
+    analysisDate = parseAnalysisDate(dateArguments[0]);
+    if (!analysisDate) {
+      await sendTelegramMessage(
+        chatId,
+        INVALID_ANALYSIS_DATE_MESSAGE,
+        botToken
+      );
+      return;
+    }
+  }
+
+  const acknowledgement = analysisDate ?
+    `A analisar os jogos do dia ${analysisDate.toISOString().slice(0, 10)}...` :
+    "A analisar os jogos do dia de hoje...";
+  await sendTelegramMessage(chatId, acknowledgement, botToken);
 
   let analysis: string;
   try {
-    analysis = await analyzeTodayMatches();
+    analysis = await analyzeMatchesForDate(analysisDate);
   } catch (error) {
-    console.error("Today's Zulubet analysis failed", {
+    console.error("Zulubet analysis failed", {
       errorName: error instanceof Error ? error.name : "UnknownError",
     });
     analysis =
-      "Não foi possível obter a análise dos jogos de hoje. " +
+      "Não foi possível obter a análise dos jogos. " +
       "Tente novamente mais tarde.";
   }
 

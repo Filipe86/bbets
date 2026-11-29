@@ -9,12 +9,14 @@ interface MatchCandidate {
   averageOdds: number;
   expectedValue: number;
   kelly: number;
+  fullTimeResult?: string;
 }
 
 const ZULUBET_URL = "https://www.zulubet.com";
 const MIN_EXPECTED_VALUE = 0.05;
 const MIN_ODDS = 1.8;
 const MIN_PROBABILITY = 0.55;
+const KELLY_FRACTION = 0.25;
 const MAX_PAGE_BYTES = 2 * 1024 * 1024;
 
 /**
@@ -116,6 +118,28 @@ function getKickoffTime(cellHtml: string): string {
 }
 
 /**
+ * @param {string | undefined} cellHtml Full-time result cell contents.
+ * @return {string | undefined} A valid full-time score, if present.
+ */
+function getFullTimeResult(cellHtml: string | undefined): string | undefined {
+  const score = getCellText(cellHtml ?? "");
+  return /^\d+\s*:\s*\d+$/.test(score) ?
+    score.replace(/\s+/g, "") : undefined;
+}
+
+/**
+ * @param {string} score Validated full-time score.
+ * @return {"1" | "X" | "2"} Match outcome represented by the score.
+ */
+function getOutcomeFromScore(score: string): "1" | "X" | "2" {
+  const [homeScore, awayScore] = score.split(":").map(Number);
+  if (homeScore > awayScore) {
+    return "1";
+  }
+  return homeScore === awayScore ? "X" : "2";
+}
+
+/**
  * @param {string} html Zulubet page HTML.
  * @return {MatchCandidate[]} Matches with calculable single-outcome tips.
  */
@@ -140,6 +164,7 @@ export function parseZulubetMatches(html: string): MatchCandidate[] {
     const kickoffTime = getKickoffTime(cells[0]);
     const match = getCellText(cells[1]).replace(/\s*★+\s*$/, "");
     const tip = getCellText(cells[6]).toUpperCase();
+    const fullTimeResult = getFullTimeResult(cells[12]);
     const outcomeIndex = ["1", "X", "2"].indexOf(tip);
     if (!match || outcomeIndex < 0) {
       continue;
@@ -166,7 +191,8 @@ export function parseZulubetMatches(html: string): MatchCandidate[] {
     const probability = probabilities[outcomeIndex];
     const averageOdds = allAverageOdds[outcomeIndex];
     const expectedValue = probability * averageOdds - 1;
-    const kelly = expectedValue / (averageOdds - 1);
+    const fullKelly = expectedValue / (averageOdds - 1);
+    const kelly = fullKelly * KELLY_FRACTION;
     matches.push({
       league,
       kickoffTime,
@@ -178,6 +204,7 @@ export function parseZulubetMatches(html: string): MatchCandidate[] {
       averageOdds,
       expectedValue,
       kelly,
+      fullTimeResult,
     });
   }
 
@@ -229,25 +256,33 @@ function formatAnalysis(html: string): string {
     const odds = match.allAverageOdds.map((averageOdds, index) =>
       `${outcomes[index]} ${averageOdds.toFixed(2)}`
     ).join(" | ");
+    let fullTimeResult = "";
+    if (match.fullTimeResult) {
+      const outcome = getOutcomeFromScore(match.fullTimeResult);
+      const indicator = match.tip === outcome ? "🟢" : "🔴";
+      fullTimeResult = `\n${indicator} Resultado FT: ${match.fullTimeResult}`;
+    }
 
     return `🏆 ${match.league}\n` +
       `⏰ ${match.kickoffTime}\n` +
       `${match.match}\n` +
-      `💡 Palpite: ${match.tip}\n` +
+      `💡 Palpite: ${match.tip}${fullTimeResult}\n` +
       `📊 Probabilidades: ${probabilities}\n` +
       `💹 Odds médias: ${odds}\n` +
       `📈 EV: ${(match.expectedValue * 100).toFixed(1)}% | ` +
-      `Kelly pleno: ${(match.kelly * 100).toFixed(1)}%`;
+      `Kelly 1/4: ${(match.kelly * 100).toFixed(1)}%`;
   });
   return `${heading}\n\n${lines.join("\n\n")}`;
 }
 
 /**
+ * @param {Date} date Date to fetch from Zulubet.
  * @return {Promise<string>} All qualifying tips, or the closest matches.
  */
-export async function analyzeTodayMatches(): Promise<string> {
-  const today = new Date().toISOString().slice(0, 10).split("-");
-  const datePath = `${today[2]}-${today[1]}-${today[0]}`;
+export async function analyzeMatchesForDate(date: Date = new Date()):
+Promise<string> {
+  const [year, month, day] = date.toISOString().slice(0, 10).split("-");
+  const datePath = `${day}-${month}-${year}`;
   let response: Response;
   try {
     response = await fetch(`${ZULUBET_URL}/tips-${datePath}.html`, {
