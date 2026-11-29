@@ -259,24 +259,24 @@ class DashboardDataTests(unittest.TestCase):
         self.assertEqual(stored_selections, 5)
         self.assertEqual(
             [selection["match_id"] for selection in saved["selections"]],
-            [6, 1, 3, 5, 4],
+            [6, 1, 3, 5, 7],
         )
         self.assertEqual(saved["selections"][1]["selection"], "home")
         self.assertAlmostEqual(saved["selections"][1]["expected_roi"], 0.2)
         self.assertAlmostEqual(saved["selections"][1]["probability_edge"], 0.1)
         self.assertAlmostEqual(saved["selections"][1]["risk_adjusted_roi"], 0.2)
         self.assertIn("somam 120%", saved["selections"][1]["warning"])
-        self.assertEqual(saved["selections"][-1]["probability"], 0.56)
-        self.assertAlmostEqual(saved["selections"][-1]["average_odds"], 1.8)
-        self.assertAlmostEqual(saved["selections"][-1]["expected_roi"], 0.008)
+        self.assertEqual(saved["selections"][-1]["probability"], 0.55)
+        self.assertAlmostEqual(saved["selections"][-1]["average_odds"], 2.0)
+        self.assertAlmostEqual(saved["selections"][-1]["expected_roi"], 0.1)
         self.assertAlmostEqual(
-            saved["selections"][-1]["risk_adjusted_roi"], 0.01
+            saved["selections"][-1]["risk_adjusted_roi"], 0.1
         )
         self.assertEqual(dashboard_data["roi_analysis"]["analysis_date"], selected_date)
         self.assertEqual(len(dashboard_data["roi_analysis"]["selections"]), 5)
         self.assertAlmostEqual(
             dashboard_data["roi_analysis"]["selections"][-1]["risk_adjusted_roi"],
-            0.01,
+            0.1,
         )
         self.assertEqual(
             dashboard_data["roi_analysis"]["source_url"],

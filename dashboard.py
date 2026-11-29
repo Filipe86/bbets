@@ -33,6 +33,9 @@ from telegram_channel import (
 
 ROOT = Path(__file__).resolve().parent
 DATABASE = ROOT / "zulubet.sqlite3"
+ROI_MIN_PROBABILITY = 0.50
+ROI_MIN_EXPECTED_RETURN = 0.05
+ROI_MIN_AVERAGE_ODDS = 1.80
 PAGE = ROOT / "dashboard.html"
 TIP_SELECTIONS = {
     "1": ("home",),
@@ -504,7 +507,7 @@ def _add_roi_risk_metrics(selection: dict[str, Any]) -> dict[str, Any]:
 def save_roi_analysis(
     database_path: Path, analysis_date: str
 ) -> dict[str, Any]:
-    """Rank and persist positive-edge 1X2 selections by published probability."""
+    """Rank and persist 1X2 selections meeting probability, EV, and odds filters."""
     try:
         parsed_date = date.fromisoformat(analysis_date)
     except ValueError as error:
@@ -573,7 +576,10 @@ def save_roi_analysis(
 
             match_id = row["match_id"]
             match_probabilities[match_id][row["selection"]] = probability
-            if average_odds < 1.8 or probability <= 0.55:
+            if (
+                average_odds <= ROI_MIN_AVERAGE_ODDS
+                or probability <= ROI_MIN_PROBABILITY
+            ):
                 continue
             expected_roi = probability * average_odds - 1
             candidate = {
@@ -589,7 +595,7 @@ def save_roi_analysis(
                 "expected_roi": expected_roi,
             }
             _add_roi_risk_metrics(candidate)
-            if expected_roi <= 0:
+            if expected_roi <= ROI_MIN_EXPECTED_RETURN:
                 continue
             existing = candidates_by_match.get(match_id)
             if existing is None or (
