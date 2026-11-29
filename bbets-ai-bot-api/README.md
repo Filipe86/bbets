@@ -34,6 +34,15 @@ payloads receive HTTP 400, and bodies larger than 64 KiB receive HTTP 413.
 Incoming message text is limited to 4096 characters. Both secrets are injected
 from Firebase Secret Manager and are not read from a `.env` file.
 
+The `/analisar` command first sends an acknowledgement, then fetches Zulubet's
+page for the current UTC date and returns every single-outcome tip meeting the
+filters. It uses the tip's probability and average 1/X/2 odds to calculate
+expected value as `probability * odds - 1` and full Kelly as `EV / (odds - 1)`.
+Results must have EV above 5%, odds above 1.8, and probability above 55%; when
+none qualify, the five closest calculable tips are returned. Long responses
+are sent as multiple messages. Combined tips (such as 1X) are excluded because
+Zulubet does not provide a matching average odd for those markets.
+
 The function accepts at most one authenticated request per second per warm
 instance, returns HTTP 429 with `Retry-After: 1` for faster requests, and is
 capped at one instance with one concurrent request. The in-memory rate limit
