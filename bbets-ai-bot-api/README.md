@@ -49,7 +49,9 @@ those markets. Matches with an available full-time score include it in the
 analysis, marked green when the tip matches the result and red otherwise.
 
 The `/tip` command accepts the tip content after the command and publishes it
-to Telegram channel `-1004477913728`, prefixed with `⚽️ BBets AI Tips`.
+to Telegram channel `-1004477913728`, prefixed with `⚽️ BBets AI Tips`. Once
+Telegram confirms publication, the submitted tip text and Telegram message
+metadata are saved to the Firestore `tips` collection with a server timestamp.
 
 The function accepts at most one authenticated request per second per warm
 instance, returns HTTP 429 with `Retry-After: 1` for faster requests, and is

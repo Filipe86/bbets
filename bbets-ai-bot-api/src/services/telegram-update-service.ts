@@ -1,3 +1,4 @@
+import {FieldValue, getFirestore} from "firebase-admin/firestore";
 import type {TelegramUpdate} from "../models/telegram-update";
 import {analyzeMatchesForDate} from "./zulubet-analysis-service";
 
@@ -179,6 +180,22 @@ export async function handleTelegramUpdate(
     }
 
     await sendTelegramMessage(TIP_CHANNEL_ID, tipMessage, botToken);
+    try {
+      await getFirestore().collection("tips").add({
+        content: tipContent,
+        telegramUpdateId: update.update_id,
+        sourceChatId: chatId,
+        sourceMessageId: update.message.message_id,
+        channelId: TIP_CHANNEL_ID,
+        publishedAt: FieldValue.serverTimestamp(),
+      });
+    } catch (error) {
+      console.error("Failed to save published tip to Firestore", {
+        updateId: update.update_id,
+        errorName: error instanceof Error ? error.name : "UnknownError",
+      });
+      throw new Error("Failed to save published tip to Firestore");
+    }
     await sendTelegramMessage(chatId, "Dica publicada no canal.", botToken);
     return;
   }
