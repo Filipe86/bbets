@@ -43,15 +43,16 @@ page for the current UTC date by default. It applies the existing probability,
 odds, and EV filters before asking Gemini to analyze each selected match.
 Gemini estimates the teams' xG using recent form and Google Search; a Poisson
 model with a 0.35 home advantage and Dixon–Coles rho of -0.1 converts those
-xG values into 1/X/2 probabilities shown alongside Zulubet's probabilities.
+xG values into 1/X/2 probabilities; the result card shows the Gemini
+probability for the selected tip alongside Zulubet's corresponding probability.
 Each successfully analyzed match is returned to the chat that requested it
 and is not published to the tips channel. Failed analyses are reported to the
 requesting chat and are not published as tips.
 An optional date can be provided in
 `AAAA-MM-DD`, `DD/MM/AAAA`, or `DD-MM-AAAA` format, for example
 `/analisar 2026-11-29`. It returns every single-outcome tip meeting the
-filters. It uses the tip's
-probability and average 1/X/2 odds to calculate the market overround
+filters. It uses the tip's probability and average 1/X/2 odds to calculate the
+market overround
 (`sum(1 / odds) - 1`) and the no-vig fair probability for the tip. EV is
 calculated as
 `(model probability / (fair probability * (1 + overround))) - 1`, equivalent
@@ -59,7 +60,10 @@ to `model probability * offered odds - 1`; this includes the margin already
 embedded in the offered odds without subtracting it twice. Fractional Kelly is
 `0.25 * EV / (odds - 1)`. Results must have EV above 5%, odds above 1.8, and
 probability above 55%; when none qualify, the five closest calculable tips are
-returned. Each game is sent as a separate Telegram message. Combined tips
+returned. Each game is sent as a separate concise Telegram message containing
+the candidate status, tip, offered odds, Zulubet and Gemini probabilities,
+fair probability, EV, quarter-Kelly, Gemini xG/context, and pass/fail markers
+for the three thresholds. Combined tips
 (such as 1X) are excluded because Zulubet does not provide a matching average
 odd for those markets. Matches with an available full-time score include it in
 the analysis, marked green when the tip matches the result and red otherwise.
@@ -67,7 +71,9 @@ the analysis, marked green when the tip matches the result and red otherwise.
 The `/tip` command accepts content after the command or the text/caption of a
 replied-to message (content after the command takes precedence). It publishes
 the tip to Telegram channel `-1004477913728`, prefixed with `⚽️ BBets AI Tips`.
-The EV/Kelly percentage line is removed from the submitted content.
+For analysis cards, it keeps only the competition, kickoff time, match, tip, and
+odds; other submitted messages retain their content, except for a standalone
+EV/Kelly percentage line, which is removed.
 Once Telegram confirms publication, the submitted tip text and Telegram
 message metadata are saved to the Firestore `tips` collection with a server
 timestamp.

@@ -142,7 +142,8 @@ temperature `0.1`, and JSON response mode. The Portuguese prompt requests
 home/away expected goals and a short contextual summary, and instructs the
 model not to invent recent facts. The response is checked for numeric xG values
 in `(0, 5]` and a non-empty summary. A Poisson model, 0.35 home advantage, and
-Dixon–Coles rho of `-0.1` produce the displayed 1/X/2 probabilities.
+Dixon–Coles rho of `-0.1` produce 1/X/2 probabilities; the Telegram card
+shows only the probability corresponding to the selected tip.
 
 Results are split into one Telegram message per game. Analysis messages go to
 the requesting chat only; successful `/analisar` runs do not publish to the

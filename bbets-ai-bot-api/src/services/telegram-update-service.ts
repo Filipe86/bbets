@@ -39,8 +39,33 @@ function getTipContent(
   const commandContent =
     text?.trim().replace(/^\/tip(?:@\S+)?/i, "").trim() ?? "";
   const content = commandContent || replyContent?.trim() || "";
-  return content.replace(TIP_EV_KELLY_LINE, "").replace(/\n{3,}/g, "\n\n")
-    .trim();
+  const cleanedContent = content.replace(TIP_EV_KELLY_LINE, "")
+    .replace(/\n{3,}/g, "\n\n").trim();
+  const lines = cleanedContent.split(/\r?\n/);
+  const competition = lines.find((line) => /^\s*🏆\s*\S/.test(line));
+  const kickoff = lines.find((line) => /^\s*⏰\s*\S/.test(line));
+  const tip = lines.find((line) => /^\s*💡\s*Palpite:\s*\S/.test(line));
+  const odds = lines.find((line) => /^\s*💹\s*Odds:\s*\S/.test(line));
+
+  if (!competition || !kickoff || !tip || !odds) {
+    return cleanedContent;
+  }
+
+  const kickoffIndex = lines.indexOf(kickoff);
+  const tipIndex = lines.indexOf(tip);
+  const match = lines.slice(kickoffIndex + 1, tipIndex)
+    .find((line) => line.trim());
+  if (!match) {
+    return cleanedContent;
+  }
+
+  return [
+    competition.trim(),
+    kickoff.trim(),
+    match.trim(),
+    tip.trim(),
+    odds.trim(),
+  ].join("\n");
 }
 
 /**

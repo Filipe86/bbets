@@ -294,39 +294,43 @@ async function formatAnalysis(
   const heading = qualified.length > 0 ?
     "Jogos que cumprem os critérios:" :
     "Nenhum jogo cumpre todos os critérios. Os 5 mais próximos:";
-  const outcomes = ["1", "X", "2"];
   const lines = selectedWithGemini.map((match) => {
-    const probabilities = match.probabilities.map((probability, index) =>
-      `${outcomes[index]} ${(probability * 100).toFixed(0)}%`
-    ).join(" | ");
-    const geminiProbabilities = match.gemini.probabilities.map(
-      (probability, index) =>
-        `${outcomes[index]} ${(probability * 100).toFixed(1)}%`
-    ).join(" | ");
-    const odds = match.allAverageOdds.map((averageOdds, index) =>
-      `${outcomes[index]} ${averageOdds.toFixed(2)}`
-    ).join(" | ");
+    const outcomeIndex = ["1", "X", "2"].indexOf(match.tip);
+    const geminiTipProbability = match.gemini.probabilities[outcomeIndex];
+    const meetsEv = match.expectedValue > MIN_EXPECTED_VALUE;
+    const meetsOdds = match.averageOdds > MIN_ODDS;
+    const meetsProbability = match.probability > MIN_PROBABILITY;
+    const candidateStatus = meetsEv && meetsOdds && meetsProbability ?
+      "✅ Candidato a entrada" : "⚠️ Não cumpre todos os critérios";
+    const criterionStatus =
+      `EV ${meetsEv ? "✅" : "❌"} | ` +
+      `Odds ${meetsOdds ? "✅" : "❌"} | ` +
+      `Prob. ${meetsProbability ? "✅" : "❌"}`;
     let fullTimeResult = "";
     if (match.fullTimeResult) {
       const outcome = getOutcomeFromScore(match.fullTimeResult);
       const indicator = match.tip === outcome ? "🟢" : "🔴";
       fullTimeResult = `\n${indicator} Resultado FT: ${match.fullTimeResult}`;
     }
+    if (geminiTipProbability === undefined) {
+      throw new Error("Gemini did not calculate the selected tip probability");
+    }
 
-    return `🏆 ${match.league}\n` +
+    return `${candidateStatus}\n` +
+      `🏆 ${match.league}\n` +
       `⏰ ${match.kickoffTime}\n` +
       `${match.match}\n` +
       `💡 Palpite: ${match.tip}${fullTimeResult}\n` +
-      `📊 Probabilidades: ${probabilities}\n` +
-      `🤖 Gemini xG: ${match.gemini.xgHome.toFixed(2)} - ` +
-      `${match.gemini.xgAway.toFixed(2)} | ` +
-      `Probabilidades: ${geminiProbabilities}\n` +
-      `📝 Gemini: ${match.gemini.summary}\n` +
-      `💹 Odds médias: ${odds}\n` +
-      `📉 Prob. justa: ${(match.fairProbability * 100).toFixed(1)}% | ` +
-      `Vig: ${(match.overround * 100).toFixed(1)}%\n` +
+      `💹 Odds: ${match.averageOdds.toFixed(2)}\n` +
+      `📊 Prob. Zulubet: ${(match.probability * 100).toFixed(1)}% | ` +
+      `Gemini: ${(geminiTipProbability * 100).toFixed(1)}%\n` +
+      `📉 Prob. justa: ${(match.fairProbability * 100).toFixed(1)}%\n` +
       `📈 EV: ${(match.expectedValue * 100).toFixed(1)}% | ` +
-      `Kelly 1/4: ${(match.kelly * 100).toFixed(1)}%`;
+      `Kelly 1/4: ${(match.kelly * 100).toFixed(1)}%\n` +
+      `🤖 xG Gemini: ${match.gemini.xgHome.toFixed(2)} - ` +
+      `${match.gemini.xgAway.toFixed(2)}\n` +
+      `📝 ${match.gemini.summary}\n` +
+      `${criterionStatus}`;
   });
   return `${heading}\n\n${lines.join("\n\n")}`;
 }
