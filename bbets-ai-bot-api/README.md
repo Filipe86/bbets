@@ -43,15 +43,18 @@ probability and average 1/X/2 odds to calculate
 expected value as `probability * odds - 1` and fractional Kelly as
 `0.25 * EV / (odds - 1)`. Results must have EV above 5%, odds above 1.8, and
 probability above 55%; when none qualify, the five closest calculable tips are
-returned. Long responses are sent as multiple messages. Combined tips (such as
-1X) are excluded because Zulubet does not provide a matching average odd for
-those markets. Matches with an available full-time score include it in the
-analysis, marked green when the tip matches the result and red otherwise.
+returned. Each game is sent as a separate Telegram message. Combined tips
+(such as 1X) are excluded because Zulubet does not provide a matching average
+odd for those markets. Matches with an available full-time score include it in
+the analysis, marked green when the tip matches the result and red otherwise.
 
-The `/tip` command accepts the tip content after the command and publishes it
-to Telegram channel `-1004477913728`, prefixed with `⚽️ BBets AI Tips`. Once
-Telegram confirms publication, the submitted tip text and Telegram message
-metadata are saved to the Firestore `tips` collection with a server timestamp.
+The `/tip` command accepts content after the command or the text/caption of a
+replied-to message (content after the command takes precedence). It publishes
+the tip to Telegram channel `-1004477913728`, prefixed with `⚽️ BBets AI Tips`.
+The EV/Kelly percentage line is removed from the submitted content.
+Once Telegram confirms publication, the submitted tip text and Telegram
+message metadata are saved to the Firestore `tips` collection with a server
+timestamp.
 
 The function accepts at most one authenticated request per second per warm
 instance, returns HTTP 429 with `Retry-After: 1` for faster requests, and is

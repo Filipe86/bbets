@@ -1,4 +1,4 @@
-import type {TelegramMessage} from "./telegram-message";
+import type {TelegramMessage, TelegramReplyMessage} from "./telegram-message";
 import type {TelegramUpdate} from "./telegram-update";
 
 /**
@@ -7,6 +7,18 @@ import type {TelegramUpdate} from "./telegram-update";
  */
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * @param {unknown} value Candidate reply message.
+ * @return {boolean} Whether reply text and caption fields are valid.
+ */
+function isTelegramReplyMessage(value: unknown): value is TelegramReplyMessage {
+  return isRecord(value) &&
+    (value.text === undefined ||
+      (typeof value.text === "string" && value.text.length <= 4096)) &&
+    (value.caption === undefined ||
+      (typeof value.caption === "string" && value.caption.length <= 4096));
 }
 
 /**
@@ -21,7 +33,9 @@ function isTelegramMessage(value: unknown): value is TelegramMessage {
     typeof value.chat.id === "number" &&
     Number.isSafeInteger(value.chat.id) && value.chat.id !== 0 &&
     (value.text === undefined ||
-      (typeof value.text === "string" && value.text.length <= 4096));
+      (typeof value.text === "string" && value.text.length <= 4096)) &&
+    (value.reply_to_message === undefined ||
+      isTelegramReplyMessage(value.reply_to_message));
 }
 
 /**

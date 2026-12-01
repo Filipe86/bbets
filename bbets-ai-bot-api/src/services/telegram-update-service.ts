@@ -7,6 +7,11 @@ const TIP_CHANNEL_ID = -1004477913728;
 const TIP_TITLE = "⚽️ BBets AI Tips";
 const INVALID_ANALYSIS_DATE_MESSAGE =
   "Data inválida. Formatos: AAAA-MM-DD, DD/MM/AAAA ou DD-MM-AAAA.";
+const TIP_EV_KELLY_LINE = new RegExp(
+  "^[\\t ]*(?:📈\\s*)?EV:\\s*[-+]?\\d+(?:[.,]\\d+)?%\\s*\\|\\s*" +
+    "Kelly(?:\\s+1/4)?:\\s*[-+]?\\d+(?:[.,]\\d+)?%[\\t ]*(?:\\r?\\n|$)",
+  "gim"
+);
 
 /**
  * @param {string | undefined} text Telegram message text.
@@ -17,11 +22,20 @@ function getCommand(text: string | undefined): string | undefined {
 }
 
 /**
- * @param {string | undefined} text Telegram message text.
- * @return {string} Content following the /tip command.
+ * @param {string | undefined} text Telegram command message text.
+ * @param {string | undefined} replyContent Text or caption from the replied-to
+ *   message.
+ * @return {string} Tip content from the command or replied message.
  */
-function getTipContent(text: string | undefined): string {
-  return text?.trim().replace(/^\/tip(?:@\S+)?/i, "").trim() ?? "";
+function getTipContent(
+  text: string | undefined,
+  replyContent: string | undefined
+): string {
+  const commandContent =
+    text?.trim().replace(/^\/tip(?:@\S+)?/i, "").trim() ?? "";
+  const content = commandContent || replyContent?.trim() || "";
+  return content.replace(TIP_EV_KELLY_LINE, "").replace(/\n{3,}/g, "\n\n")
+    .trim();
 }
 
 /**
@@ -107,35 +121,23 @@ async function sendTelegramMessage(
 
 /**
  * @param {string} text Full analysis response.
- * @return {string[]} Chunks within Telegram's message length limit.
+ * @return {string[]} One Telegram message per game.
  */
-function splitTelegramMessage(text: string): string[] {
-  const paragraphs = text.split("\n\n");
-  const chunks: string[] = [];
-  let current = "";
-
-  for (const paragraph of paragraphs) {
-    const next = current ? `${current}\n\n${paragraph}` : paragraph;
-    if (next.length <= TELEGRAM_MAX_MESSAGE_LENGTH) {
-      current = next;
-      continue;
-    }
-
-    if (current) {
-      chunks.push(current);
-    }
-
-    const continuation = chunks.length > 0 ? "Continuação:\n\n" : "";
-    current = `${continuation}${paragraph}`;
-    if (current.length > TELEGRAM_MAX_MESSAGE_LENGTH) {
-      throw new Error("Telegram analysis paragraph exceeds the message limit");
-    }
+function splitAnalysisByGame(text: string): string[] {
+  const [heading, ...games] = text.split("\n\n");
+  if (games.length === 0) {
+    return [text];
   }
 
-  if (current) {
-    chunks.push(current);
+  const messages = games.map((game, index) =>
+    index === 0 ? `${heading}\n\n${game}` : game
+  );
+  if (messages.some((message) =>
+    message.length > TELEGRAM_MAX_MESSAGE_LENGTH
+  )) {
+    throw new Error("Telegram analysis game exceeds the message limit");
   }
-  return chunks;
+  return messages;
 }
 
 /**
@@ -159,11 +161,15 @@ export async function handleTelegramUpdate(
   const chatId = update.message.chat.id;
   const command = getCommand(update.message.text);
   if (command === "/tip") {
-    const tipContent = getTipContent(update.message.text);
+    const tipContent = getTipContent(
+      update.message.text,
+      update.message.reply_to_message?.text ||
+        update.message.reply_to_message?.caption
+    );
     if (!tipContent) {
       await sendTelegramMessage(
         chatId,
-        "Envie o conteúdo da dica após o comando /tip.",
+        "Envie o conteúdo após /tip ou responda à mensagem com /tip.",
         botToken
       );
       return;
@@ -248,7 +254,7 @@ export async function handleTelegramUpdate(
       "Tente novamente mais tarde.";
   }
 
-  for (const message of splitTelegramMessage(analysis)) {
+  for (const message of splitAnalysisByGame(analysis)) {
     await sendTelegramMessage(chatId, message, botToken);
   }
 }
