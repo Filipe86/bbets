@@ -1,13 +1,15 @@
 export interface TelegramReplyMessage {
-  text?: string;
-  caption?: string;
+  text?: string | undefined;
+  caption?: string | undefined;
+}
+
+export interface TelegramChat {
+  id: number;
 }
 
 export interface TelegramMessage {
   message_id: number;
-  chat: {
-    id: number;
-  };
-  text?: string;
-  reply_to_message?: TelegramReplyMessage;
+  chat: TelegramChat;
+  text?: string | undefined;
+  reply_to_message?: TelegramReplyMessage | undefined;
 }

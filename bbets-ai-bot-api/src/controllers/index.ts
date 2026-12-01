@@ -6,6 +6,7 @@ import {isTelegramUpdate} from "../models/telegram-update-validator";
 
 const telegramWebhookSecret = defineSecret("TELEGRAM_WEBHOOK_SECRET");
 const telegramBotToken = defineSecret("TELEGRAM_BOT_TOKEN");
+const geminiApiKey = defineSecret("GEMINI_API_KEY");
 const MAX_REQUEST_BODY_BYTES = 64 * 1024;
 const MIN_REQUEST_INTERVAL_MS = 1000;
 let lastAcceptedRequestAt = 0;
@@ -60,7 +61,8 @@ function isRateLimited(): boolean {
 export const bbetsAiBotApi = onRequest(
   {
     invoker: "public",
-    secrets: [telegramWebhookSecret, telegramBotToken],
+    secrets: [telegramWebhookSecret, telegramBotToken, geminiApiKey],
+    timeoutSeconds: 540,
     maxInstances: 1,
     concurrency: 1,
   },
@@ -128,7 +130,11 @@ export const bbetsAiBotApi = onRequest(
       return;
     }
 
-    await handleTelegramUpdate(request.body, configuredBotToken);
+    await handleTelegramUpdate(
+      request.body,
+      configuredBotToken,
+      geminiApiKey.value()
+    );
 
     response.status(200).json({
       status: "ok",

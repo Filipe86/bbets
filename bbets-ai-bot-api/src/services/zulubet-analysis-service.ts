@@ -1,3 +1,5 @@
+import {analyzeMatchWithGemini} from "./gemini-analysis-service";
+
 interface MatchCandidate {
   league: string;
   kickoffTime: string;
@@ -6,6 +8,8 @@ interface MatchCandidate {
   probabilities: [number, number, number];
   allAverageOdds: [number, number, number];
   probability: number;
+  fairProbability: number;
+  overround: number;
   averageOdds: number;
   expectedValue: number;
   kelly: number;
@@ -32,7 +36,7 @@ function getCellText(value: string): string {
       /&(#x[\da-f]+|#\d+|amp|nbsp|quot|apos|lt|gt);/gi,
       (entity, code) => {
         if (code[0] === "#") {
-          const codePoint = code[1].toLowerCase() === "x" ?
+          const codePoint = code.charAt(1).toLowerCase() === "x" ?
             Number.parseInt(code.slice(2), 16) :
             Number.parseInt(code.slice(1), 10);
           return Number.isFinite(codePoint) && codePoint >= 0 &&
@@ -70,7 +74,10 @@ function getOuterCells(rowHtml: string): string[] {
   while ((match = tags.exec(rowHtml)) !== null) {
     const tag = match[0];
     const isClosing = tag.startsWith("</");
-    const tagName = match[1].toLowerCase();
+    const tagName = match[1]?.toLowerCase();
+    if (tagName === undefined) {
+      continue;
+    }
 
     if (tagName === "tr") {
       rowDepth += isClosing ? -1 : 1;
@@ -133,6 +140,9 @@ function getFullTimeResult(cellHtml: string | undefined): string | undefined {
  */
 function getOutcomeFromScore(score: string): "1" | "X" | "2" {
   const [homeScore, awayScore] = score.split(":").map(Number);
+  if (homeScore === undefined || awayScore === undefined) {
+    throw new Error("Invalid validated full-time score");
+  }
   if (homeScore > awayScore) {
     return "1";
   }
@@ -150,7 +160,7 @@ export function parseZulubetMatches(html: string): MatchCandidate[] {
   const matches: MatchCandidate[] = [];
 
   for (let index = 0; index < rowStarts.length; index += 1) {
-    const rowStart = rowStarts[index].index;
+    const rowStart = rowStarts[index]?.index;
     if (rowStart === undefined) {
       continue;
     }
@@ -159,11 +169,12 @@ export function parseZulubetMatches(html: string): MatchCandidate[] {
     if (cells.length < 12) {
       continue;
     }
+    const cell = (cellIndex: number): string => cells[cellIndex] ?? "";
 
-    const league = getLeague(cells[1]);
-    const kickoffTime = getKickoffTime(cells[0]);
-    const match = getCellText(cells[1]).replace(/\s*★+\s*$/, "");
-    const tip = getCellText(cells[6]).toUpperCase();
+    const league = getLeague(cell(1));
+    const kickoffTime = getKickoffTime(cell(0));
+    const match = getCellText(cell(1)).replace(/\s*★+\s*$/, "");
+    const tip = getCellText(cell(6)).toUpperCase();
     const fullTimeResult = getFullTimeResult(cells[12]);
     const outcomeIndex = ["1", "X", "2"].indexOf(tip);
     if (!match || outcomeIndex < 0) {
@@ -171,14 +182,14 @@ export function parseZulubetMatches(html: string): MatchCandidate[] {
     }
 
     const probabilities: [number, number, number] = [
-      Number.parseFloat(getCellText(cells[3]).replace("%", "")) / 100,
-      Number.parseFloat(getCellText(cells[4]).replace("%", "")) / 100,
-      Number.parseFloat(getCellText(cells[5]).replace("%", "")) / 100,
+      Number.parseFloat(getCellText(cell(3)).replace("%", "")) / 100,
+      Number.parseFloat(getCellText(cell(4)).replace("%", "")) / 100,
+      Number.parseFloat(getCellText(cell(5)).replace("%", "")) / 100,
     ];
     const allAverageOdds: [number, number, number] = [
-      Number.parseFloat(getCellText(cells[9]).replace(",", ".")),
-      Number.parseFloat(getCellText(cells[10]).replace(",", ".")),
-      Number.parseFloat(getCellText(cells[11]).replace(",", ".")),
+      Number.parseFloat(getCellText(cell(9)).replace(",", ".")),
+      Number.parseFloat(getCellText(cell(10)).replace(",", ".")),
+      Number.parseFloat(getCellText(cell(11)).replace(",", ".")),
     ];
     if (probabilities.some((value) =>
       !Number.isFinite(value) || value <= 0 || value > 1
@@ -190,7 +201,23 @@ export function parseZulubetMatches(html: string): MatchCandidate[] {
 
     const probability = probabilities[outcomeIndex];
     const averageOdds = allAverageOdds[outcomeIndex];
-    const expectedValue = probability * averageOdds - 1;
+    if (probability === undefined || averageOdds === undefined) {
+      continue;
+    }
+    const impliedProbabilities = allAverageOdds.map((odds) => 1 / odds);
+    const overround = impliedProbabilities.reduce(
+      (total, impliedProbability) => total + impliedProbability,
+      0
+    ) - 1;
+    const fairProbabilities = impliedProbabilities.map(
+      (impliedProbability) => impliedProbability / (1 + overround)
+    );
+    const fairProbability = fairProbabilities[outcomeIndex];
+    if (fairProbability === undefined || fairProbability <= 0) {
+      continue;
+    }
+    const expectedValue =
+      probability / (fairProbability * (1 + overround)) - 1;
     const fullKelly = expectedValue / (averageOdds - 1);
     const kelly = fullKelly * KELLY_FRACTION;
     matches.push({
@@ -201,10 +228,12 @@ export function parseZulubetMatches(html: string): MatchCandidate[] {
       probabilities,
       allAverageOdds,
       probability,
+      fairProbability,
+      overround,
       averageOdds,
       expectedValue,
       kelly,
-      fullTimeResult,
+      ...(fullTimeResult === undefined ? {} : {fullTimeResult}),
     });
   }
 
@@ -224,9 +253,13 @@ function getThresholdDistance(candidate: MatchCandidate): number {
 
 /**
  * @param {string} html Zulubet page HTML.
+ * @param {string} geminiApiKey Gemini API key.
  * @return {string} Formatted analysis for Telegram.
  */
-function formatAnalysis(html: string): string {
+async function formatAnalysis(
+  html: string,
+  geminiApiKey: string
+): Promise<string> {
   const matches = parseZulubetMatches(html);
   if (matches.length === 0) {
     throw new Error("Zulubet page contained no calculable single-outcome tips");
@@ -245,13 +278,30 @@ function formatAnalysis(html: string): string {
       )
       .slice(0, 5);
 
+  const selectedWithGemini = await Promise.all(selected.map(async (match) => {
+    const teams = match.match.split(/\s+-\s+/, 2);
+    const homeTeam = teams[0]?.trim();
+    const awayTeam = teams[1]?.trim();
+    if (!homeTeam || !awayTeam) {
+      throw new Error(`Unable to identify teams in match: ${match.match}`);
+    }
+    const gemini = await analyzeMatchWithGemini(
+      homeTeam, awayTeam, match.league, geminiApiKey
+    );
+    return {...match, gemini};
+  }));
+
   const heading = qualified.length > 0 ?
     "Jogos que cumprem os critérios:" :
     "Nenhum jogo cumpre todos os critérios. Os 5 mais próximos:";
   const outcomes = ["1", "X", "2"];
-  const lines = selected.map((match) => {
+  const lines = selectedWithGemini.map((match) => {
     const probabilities = match.probabilities.map((probability, index) =>
       `${outcomes[index]} ${(probability * 100).toFixed(0)}%`
+    ).join(" | ");
+    const geminiProbabilities = match.gemini.probabilities.map(
+      (probability, index) =>
+        `${outcomes[index]} ${(probability * 100).toFixed(1)}%`
     ).join(" | ");
     const odds = match.allAverageOdds.map((averageOdds, index) =>
       `${outcomes[index]} ${averageOdds.toFixed(2)}`
@@ -268,7 +318,13 @@ function formatAnalysis(html: string): string {
       `${match.match}\n` +
       `💡 Palpite: ${match.tip}${fullTimeResult}\n` +
       `📊 Probabilidades: ${probabilities}\n` +
+      `🤖 Gemini xG: ${match.gemini.xgHome.toFixed(2)} - ` +
+      `${match.gemini.xgAway.toFixed(2)} | ` +
+      `Probabilidades: ${geminiProbabilities}\n` +
+      `📝 Gemini: ${match.gemini.summary}\n` +
       `💹 Odds médias: ${odds}\n` +
+      `📉 Prob. justa: ${(match.fairProbability * 100).toFixed(1)}% | ` +
+      `Vig: ${(match.overround * 100).toFixed(1)}%\n` +
       `📈 EV: ${(match.expectedValue * 100).toFixed(1)}% | ` +
       `Kelly 1/4: ${(match.kelly * 100).toFixed(1)}%`;
   });
@@ -277,10 +333,13 @@ function formatAnalysis(html: string): string {
 
 /**
  * @param {Date} date Date to fetch from Zulubet.
+ * @param {string} geminiApiKey Gemini API key.
  * @return {Promise<string>} All qualifying tips, or the closest matches.
  */
-export async function analyzeMatchesForDate(date: Date = new Date()):
-Promise<string> {
+export async function analyzeMatchesForDate(
+  date: Date = new Date(),
+  geminiApiKey = ""
+): Promise<string> {
   const [year, month, day] = date.toISOString().slice(0, 10).split("-");
   const datePath = `${day}-${month}-${year}`;
   let response: Response;
@@ -308,5 +367,5 @@ Promise<string> {
     throw new Error("Zulubet page exceeded the maximum allowed size");
   }
 
-  return formatAnalysis(html);
+  return formatAnalysis(html, geminiApiKey);
 }

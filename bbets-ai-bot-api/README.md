@@ -1,5 +1,8 @@
 # Telegram webhook
 
+For component responsibilities, integration options, and sequence diagrams,
+see the [backend architecture guide](../docs/architecture.md).
+
 The `bbetsAiBotApi` function is exposed over Firebase's public HTTPS endpoint.
 Firebase provides the HTTPS certificate and TLS termination on the supported
 webhook port (443).
@@ -8,13 +11,14 @@ Before deploying:
 
 1. Choose a webhook secret token of 32–256 characters using only letters,
    digits, underscores, or hyphens. Keep it private. Also have the Telegram
-   bot's API token ready. Rotate any existing webhook secret shorter than 32
-   characters and update Telegram's `setWebhook` configuration.
-2. Set both Firebase secrets; the CLI prompts for their values:
+   bot API token and Gemini API key ready. Rotate any existing webhook secret
+   shorter than 32 characters and update Telegram's `setWebhook` configuration.
+2. Set the Firebase secrets; the CLI prompts for their values:
 
    ```sh
    firebase functions:secrets:set TELEGRAM_WEBHOOK_SECRET
    firebase functions:secrets:set TELEGRAM_BOT_TOKEN
+   firebase functions:secrets:set GEMINI_API_KEY
    ```
 
 3. Deploy the function:
@@ -31,16 +35,28 @@ The function rejects requests without the matching
 `X-Telegram-Bot-Api-Secret-Token` header. Valid updates are acknowledged with
 HTTP 200 after it sends a confirmation message to the Telegram chat; invalid
 payloads receive HTTP 400, and bodies larger than 64 KiB receive HTTP 413.
-Incoming message text is limited to 4096 characters. Both secrets are injected
+Incoming message text is limited to 4096 characters. All secrets are injected
 from Firebase Secret Manager and are not read from a `.env` file.
 
 The `/analisar` command first sends an acknowledgement, then fetches Zulubet's
-page for the current UTC date by default. An optional date can be provided in
+page for the current UTC date by default. It applies the existing probability,
+odds, and EV filters before asking Gemini to analyze each selected match.
+Gemini estimates the teams' xG using recent form and Google Search; a Poisson
+model with a 0.35 home advantage and Dixon–Coles rho of -0.1 converts those
+xG values into 1/X/2 probabilities shown alongside Zulubet's probabilities.
+Each successfully analyzed match is returned to the chat that requested it
+and is not published to the tips channel. Failed analyses are reported to the
+requesting chat and are not published as tips.
+An optional date can be provided in
 `AAAA-MM-DD`, `DD/MM/AAAA`, or `DD-MM-AAAA` format, for example
 `/analisar 2026-11-29`. It returns every single-outcome tip meeting the
 filters. It uses the tip's
-probability and average 1/X/2 odds to calculate
-expected value as `probability * odds - 1` and fractional Kelly as
+probability and average 1/X/2 odds to calculate the market overround
+(`sum(1 / odds) - 1`) and the no-vig fair probability for the tip. EV is
+calculated as
+`(model probability / (fair probability * (1 + overround))) - 1`, equivalent
+to `model probability * offered odds - 1`; this includes the margin already
+embedded in the offered odds without subtracting it twice. Fractional Kelly is
 `0.25 * EV / (odds - 1)`. Results must have EV above 5%, odds above 1.8, and
 probability above 55%; when none qualify, the five closest calculable tips are
 returned. Each game is sent as a separate Telegram message. Combined tips
@@ -74,6 +90,7 @@ credentials. To use a local value instead, create
 ```text
 TELEGRAM_WEBHOOK_SECRET=<local-secret-token>
 TELEGRAM_BOT_TOKEN=<telegram-bot-api-token>
+GEMINI_API_KEY=<gemini-api-key>
 ```
 
 The emulator uses these values locally. Send the webhook secret in the

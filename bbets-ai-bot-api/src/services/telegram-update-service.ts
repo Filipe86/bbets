@@ -1,4 +1,9 @@
 import {FieldValue, getFirestore} from "firebase-admin/firestore";
+import type {PublishedTip} from "../models/published-tip";
+import {
+  isTelegramApiResponse,
+  type TelegramSendMessageRequest,
+} from "../models/telegram-api";
 import type {TelegramUpdate} from "../models/telegram-update";
 import {analyzeMatchesForDate} from "./zulubet-analysis-service";
 
@@ -18,7 +23,7 @@ const TIP_EV_KELLY_LINE = new RegExp(
  * @return {string | undefined} Normalized Telegram command.
  */
 function getCommand(text: string | undefined): string | undefined {
-  return text?.trim().split(/\s+/, 1)[0].toLowerCase().replace(/@.+$/, "");
+  return text?.trim().split(/\s+/, 1)[0]?.toLowerCase().replace(/@.+$/, "");
 }
 
 /**
@@ -86,12 +91,16 @@ async function sendTelegramMessage(
 ): Promise<void> {
   let response: Response;
   try {
+    const requestBody: TelegramSendMessageRequest = {
+      chat_id: chatId,
+      text,
+    };
     response = await fetch(
       `https://api.telegram.org/bot${botToken}/sendMessage`,
       {
         method: "POST",
         headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({chat_id: chatId, text}),
+        body: JSON.stringify(requestBody),
         signal: AbortSignal.timeout(10_000),
       }
     );
@@ -112,8 +121,7 @@ async function sendTelegramMessage(
     throw new Error("Telegram sendMessage returned an invalid response");
   }
 
-  if (!response.ok || typeof result !== "object" || result === null ||
-    !("ok" in result) || result.ok !== true) {
+  if (!response.ok || !isTelegramApiResponse(result) || !result.ok) {
     console.error("Telegram sendMessage failed", {status: response.status});
     throw new Error("Telegram sendMessage failed");
   }
@@ -143,10 +151,12 @@ function splitAnalysisByGame(text: string): string[] {
 /**
  * @param {TelegramUpdate} update A validated Telegram update.
  * @param {string} botToken Telegram Bot API token.
+ * @param {string} geminiApiKey Gemini API key.
  */
 export async function handleTelegramUpdate(
   update: TelegramUpdate,
-  botToken: string
+  botToken: string,
+  geminiApiKey: string
 ): Promise<void> {
   if (!update.message) {
     return;
@@ -187,14 +197,15 @@ export async function handleTelegramUpdate(
 
     await sendTelegramMessage(TIP_CHANNEL_ID, tipMessage, botToken);
     try {
-      await getFirestore().collection("tips").add({
+      const tip: PublishedTip = {
         content: tipContent,
         telegramUpdateId: update.update_id,
         sourceChatId: chatId,
         sourceMessageId: update.message.message_id,
         channelId: TIP_CHANNEL_ID,
         publishedAt: FieldValue.serverTimestamp(),
-      });
+      };
+      await getFirestore().collection("tips").add(tip);
     } catch (error) {
       console.error("Failed to save published tip to Firestore", {
         updateId: update.update_id,
@@ -226,7 +237,9 @@ export async function handleTelegramUpdate(
     return;
   }
   if (dateArguments.length === 1) {
-    analysisDate = parseAnalysisDate(dateArguments[0]);
+    const dateArgument = dateArguments[0];
+    analysisDate = dateArgument === undefined ?
+      undefined : parseAnalysisDate(dateArgument);
     if (!analysisDate) {
       await sendTelegramMessage(
         chatId,
@@ -244,9 +257,9 @@ export async function handleTelegramUpdate(
 
   let analysis: string;
   try {
-    analysis = await analyzeMatchesForDate(analysisDate);
+    analysis = await analyzeMatchesForDate(analysisDate, geminiApiKey);
   } catch (error) {
-    console.error("Zulubet analysis failed", {
+    console.error("Zulubet and Gemini analysis failed", {
       errorName: error instanceof Error ? error.name : "UnknownError",
     });
     analysis =
