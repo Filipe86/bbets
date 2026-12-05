@@ -38,10 +38,12 @@ flowchart LR
 
 | Component | Responsibility |
 | --- | --- |
-| `bbetsAiBotApi` | Public Firebase Functions v2 HTTPS endpoint; validates webhook requests and dispatches Telegram updates. |
-| Telegram update service | Routes commands, sends bot replies, publishes `/tip` content, and coordinates analysis. |
-| Zulubet analysis service | Downloads and parses the date-specific HTML page, calculates candidate tip metrics, selects games, and formats the result. |
-| Gemini analysis service | Requests xG estimates and a short Portuguese summary using Gemini with Google Search grounding; validates the JSON and calculates 1/X/2 probabilities. |
+| `bbetsAiBotApi` | Public Firebase Functions v2 HTTPS endpoint; validates webhook requests, maps updates, and dispatches application messages. |
+| `CommandController` | Routes mapped messages to command-specific controllers and formats user-facing responses. |
+| `DefaultCommandService` | Executes validated tip and analysis commands using injected business services and repository contracts. |
+| `MatchAnalysisCoordinator` | Fetches match data through `MatchPageRepository`, parses/selects candidates, and coordinates analysis. |
+| `MatchAnalysisProviderService` | Adds domain outcome probabilities to an estimate from `MatchAnalysisRepository`. |
+| Repository adapters | Own Firestore persistence and HTTP integrations; concrete adapters are wired only by `composition.ts`. |
 | Firebase Secret Manager | Supplies `TELEGRAM_WEBHOOK_SECRET`, `TELEGRAM_BOT_TOKEN`, and `GEMINI_API_KEY` to the deployed function. |
 | Cloud Firestore | Stores metadata for tips published by `/tip` in the `tips` collection. |
 | `bbetsAuthApi` | Separate function codebase. It currently returns a static `{ "status": "ok" }` response and is not part of Telegram or Gemini processing. |
@@ -50,6 +52,75 @@ The AI bot function initializes Firebase Admin once at startup. Firebase's
 public HTTPS endpoint terminates TLS. The function itself is configured for at
 most one instance and one concurrent request; the root function setting of ten
 instances applies to functions without a narrower per-function setting.
+
+## MVC class diagram
+
+The diagram shows application contracts and their production adapters. Data
+models are omitted because they are values passed across these relationships.
+
+```mermaid
+classDiagram
+  class CommandController
+  class CommandService {
+    <<interface>>
+    +publishTip(command)
+    +analyzeMatches(command)
+  }
+  class DefaultCommandService
+  class MatchAnalysisService {
+    <<interface>>
+    +analyzeMatchesForDate(date)
+  }
+  class MatchAnalysisCoordinator
+  class MatchAnalysisProvider {
+    <<interface>>
+    +analyzeMatch(homeTeam, awayTeam, league, date)
+  }
+  class MatchAnalysisProviderService
+  class TipRepository {
+    <<interface>>
+    +publish(tip)
+  }
+  class MatchPageRepository {
+    <<interface>>
+    +fetchMatchPage(date)
+  }
+  class MatchAnalysisRepository {
+    <<interface>>
+    +estimateMatch(homeTeam, awayTeam, league, date)
+  }
+  class MessageNotifier {
+    <<interface>>
+    +maxMessageLength
+    +send(chatId, text)
+  }
+  class FirestoreTipRepository
+  class ZulubetMatchPageRepository
+  class GeminiMatchAnalysisRepository
+  class TextGenerationRepository {
+    <<interface>>
+    +generate(systemPrompt, userPrompt)
+  }
+  class GeminiAnalysisApiRepository
+  class TelegramApiNotifier
+
+  CommandController --> CommandService
+  CommandController --> MessageNotifier
+  DefaultCommandService ..|> CommandService
+  DefaultCommandService --> TipRepository
+  DefaultCommandService --> MatchAnalysisService
+  MatchAnalysisCoordinator ..|> MatchAnalysisService
+  MatchAnalysisCoordinator --> MatchPageRepository
+  MatchAnalysisCoordinator --> MatchAnalysisProvider
+  MatchAnalysisProviderService ..|> MatchAnalysisProvider
+  MatchAnalysisProviderService --> MatchAnalysisRepository
+  GeminiMatchAnalysisRepository --> TextGenerationRepository
+  GeminiAnalysisApiRepository ..|> TextGenerationRepository
+  FirestoreTipRepository ..|> TipRepository
+  ZulubetMatchPageRepository ..|> MatchPageRepository
+  GeminiMatchAnalysisRepository ..|> MatchAnalysisRepository
+  TelegramApiNotifier ..|> MessageNotifier
+```
 
 ## Webhook boundary and request lifecycle
 
@@ -130,7 +201,7 @@ The service selects **all** matches above each strict threshold:
 
 - Expected value greater than 5%.
 - Average odds greater than 1.8.
-- Model probability greater than 55%.
+- Model probability greater than 52%.
 
 If no match meets all three thresholds, it selects up to five candidates with
 the smallest normalized distance from those thresholds. It then asks Gemini to
@@ -152,6 +223,45 @@ requesting chat receives a generic retry-later message and no analysis tips
 are published.
 
 ## Sequence diagrams
+
+### Current MVC analysis request flow
+
+```mermaid
+sequenceDiagram
+  actor User
+  participant Transport as HTTPS controller
+  participant Validator as Inbound validator
+  participant Composition as Composition root
+  participant Controller as CommandController
+  participant Commands as DefaultCommandService
+  participant Coordinator as MatchAnalysisCoordinator
+  participant Page as MatchPageRepository
+  participant Analysis as MatchAnalysisProviderService
+  participant Estimate as MatchAnalysisRepository
+  participant Notifier as MessageNotifier
+
+  User->>Transport: POST update
+  Transport->>Validator: Validate and map external payload
+  Validator-->>Transport: InboundMessage
+  Transport->>Composition: Wire concrete adapters
+  Composition-->>Transport: CommandController
+  Transport->>Controller: Handle message
+  Controller->>Notifier: Send acknowledgement
+  Controller->>Commands: Analyze matches
+  Commands->>Coordinator: Analyze date
+  Coordinator->>Page: Fetch match page
+  Page-->>Coordinator: Page content
+  loop Selected candidates
+    Coordinator->>Analysis: Estimate match
+    Analysis->>Estimate: Request match estimate
+    Estimate-->>Analysis: Validated estimate
+    Analysis-->>Coordinator: Estimate and calculated probabilities
+  end
+  Coordinator-->>Commands: MatchAnalysisReport
+  Commands-->>Controller: MatchAnalysisReport
+  Controller->>Notifier: Send formatted result messages
+  Transport-->>User: HTTP acknowledgement
+```
 
 ### Webhook authentication and dispatch
 
