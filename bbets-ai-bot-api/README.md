@@ -1,7 +1,7 @@
 # Telegram webhook
 
-For component responsibilities, integration options, and sequence diagrams,
-see the [backend architecture guide](../docs/architecture.md).
+For MVC responsibilities, component relationships, and class and request
+sequence diagrams, see the [backend architecture guide](../docs/architecture.md).
 
 The `bbetsAiBotApi` function is exposed over Firebase's public HTTPS endpoint.
 Firebase provides the HTTPS certificate and TLS termination on the supported
@@ -59,7 +59,7 @@ calculated as
 to `model probability * offered odds - 1`; this includes the margin already
 embedded in the offered odds without subtracting it twice. Fractional Kelly is
 `0.25 * EV / (odds - 1)`. Results must have EV above 5%, odds above 1.8, and
-probability above 55%; when none qualify, the five closest calculable tips are
+probability above 52%; when none qualify, the five closest calculable tips are
 returned. Each game is sent as a separate concise Telegram message containing
 the candidate status, tip, offered odds, Zulubet and Gemini probabilities,
 fair probability, EV, quarter-Kelly, Gemini xG/context, and pass/fail markers
@@ -101,3 +101,14 @@ GEMINI_API_KEY=<gemini-api-key>
 
 The emulator uses these values locally. Send the webhook secret in the
 `X-Telegram-Bot-Api-Secret-Token` header. The file is ignored by Git.
+
+## Quality checks
+
+Run the unit tests and enforced coverage thresholds before changing behavior:
+
+```sh
+npm test
+npm run test:coverage
+npm run lint
+npm run build
+```

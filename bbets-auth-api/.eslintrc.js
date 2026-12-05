@@ -29,5 +29,17 @@ module.exports = {
     "quotes": ["error", "double"],
     "import/no-unresolved": 0,
     "indent": ["error", 2],
+    "max-lines": ["error", 100],
   },
+  overrides: [{
+    files: ["tests/**/*.js"],
+    env: {node: true, es2021: true},
+    parserOptions: {project: null},
+    rules: {
+      "@typescript-eslint/no-var-requires": "off",
+      "@typescript-eslint/no-require-imports": "off",
+      "max-len": ["error", 100],
+      "require-jsdoc": "off",
+    },
+  }],
 };

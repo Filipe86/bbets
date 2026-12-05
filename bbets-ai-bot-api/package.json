@@ -3,6 +3,8 @@
   "scripts": {
     "lint": "eslint --ext .js,.ts .",
     "build": "tsc",
+    "test": "npm run clean && npm run build && node --test tests/*.test.js",
+    "test:coverage": "npm run clean && npm run build && node --test --experimental-test-coverage --test-coverage-include='lib/**/*.js' --test-coverage-include-all --test-coverage-lines=91 --test-coverage-functions=91 --test-coverage-branches=91 tests/*.test.js",
     "build:watch": "tsc --watch",
     "clean": "rm -rf lib",
     "serve": "npm run build && firebase emulators:start --only bbets-ai-bot-api",

@@ -1,5 +1,7 @@
-import type {TelegramMessage, TelegramReplyMessage} from "./telegram-message";
-import type {TelegramUpdate} from "./telegram-update";
+import type {TelegramMessage} from "../models/telegram-message";
+import type {TelegramReplyMessage} from "../models/telegram-reply-message";
+import type {TelegramUpdate} from "../models/telegram-update";
+import type {InboundMessage} from "../models/inbound-message";
 
 /**
  * @param {unknown} value Candidate value.
@@ -42,9 +44,33 @@ function isTelegramMessage(value: unknown): value is TelegramMessage {
  * @param {unknown} value Candidate value.
  * @return {boolean} Whether this is a valid Telegram update.
  */
-export function isTelegramUpdate(value: unknown): value is TelegramUpdate {
+export function isValidInboundUpdate(value: unknown): value is TelegramUpdate {
   return isRecord(value) &&
     typeof value.update_id === "number" &&
     Number.isSafeInteger(value.update_id) && value.update_id >= 0 &&
     (value.message === undefined || isTelegramMessage(value.message));
+}
+
+/**
+ * Maps the validated wire update to the application's message shape.
+ * @param {TelegramUpdate} update Validated external update.
+ * @return {InboundMessage | undefined} Mapped message, if present.
+ */
+export function mapInboundMessage(
+  update: TelegramUpdate
+): InboundMessage | undefined {
+  const message = update.message;
+  if (!message) {
+    return undefined;
+  }
+  return {
+    updateId: update.update_id,
+    messageId: message.message_id,
+    chatId: message.chat.id,
+    ...(message.text === undefined ? {} : {text: message.text}),
+    ...(message.reply_to_message?.text === undefined ? {} :
+      {replyText: message.reply_to_message.text}),
+    ...(message.reply_to_message?.caption === undefined ? {} :
+      {replyCaption: message.reply_to_message.caption}),
+  };
 }

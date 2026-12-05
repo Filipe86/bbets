@@ -1,14 +1,7 @@
-export interface TelegramSendMessageRequest {
-  chat_id: number;
-  text: string;
-}
-
-export interface TelegramApiResponse {
-  ok: boolean;
-}
+import type {TelegramApiResponse} from "../models/telegram-api-response";
 
 /**
- * @param {unknown} value Candidate Telegram Bot API response.
+ * @param {unknown} value Candidate Telegram API response.
  * @return {boolean} Whether the response has a boolean ok field.
  */
 export function isTelegramApiResponse(
